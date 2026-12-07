@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Industrial Robot - Computer Graphics Project</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="app-container">
+        <!-- لوحة التحكم على اليسار -->
+        <aside class="control-panel">
+            <div class="panel-header">
+                <h2>🤖 Robot Kinematics & Matrices</h2>
+                <p>Hierarchical 2D Transformations</p>
+            </div>
+
+            <!-- 1. Base / Root Transformations -->
+            <div class="control-section">
+                <h3>1. Root Body (Torso)</h3>
+                <div class="slider-row">
+                    <label>Translate X <span id="val-tx">0</span></label>
+                    <input type="range" id="tx" min="-200" max="200" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Translate Y <span id="val-ty">0</span></label>
+                    <input type="range" id="ty" min="-150" max="150" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Torso Rotate <span id="val-torsoAngle">0°</span></label>
+                    <input type="range" id="torsoAngle" min="-45" max="45" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Uniform Scale <span id="val-scale">1.0</span></label>
+                    <input type="range" id="scale" min="0.5" max="1.5" step="0.1" value="1">
+                </div>
+            </div>
+
+            <!-- 2. Head Rotation -->
+            <div class="control-section">
+                <h3>2. Head (Child of Torso)</h3>
+                <div class="slider-row">
+                    <label>Neck Pivot Rotate <span id="val-headAngle">0°</span></label>
+                    <input type="range" id="headAngle" min="-40" max="40" value="0">
+                </div>
+            </div>
+
+            <!-- 3. Arms Hierarchy -->
+            <div class="control-section">
+                <h3>3. Arms (Shoulder &rarr; Elbow)</h3>
+                <div class="slider-row">
+                    <label>Left Shoulder <span id="val-lShoulder">0°</span></label>
+                    <input type="range" id="lShoulder" min="-120" max="90" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Left Elbow <span id="val-lElbow">0°</span></label>
+                    <input type="range" id="lElbow" min="-110" max="10" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Right Shoulder <span id="val-rShoulder">0°</span></label>
+                    <input type="range" id="rShoulder" min="-90" max="120" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Right Elbow <span id="val-rElbow">0°</span></label>
+                    <input type="range" id="rElbow" min="-10" max="110" value="0">
+                </div>
+            </div>
+
+            <!-- 4. Legs Hierarchy -->
+            <div class="control-section">
+                <h3>4. Legs (Hip &rarr; Knee)</h3>
+                <div class="slider-row">
+                    <label>Left Hip <span id="val-lHip">0°</span></label>
+                    <input type="range" id="lHip" min="-55" max="55" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Left Knee <span id="val-lKnee">0°</span></label>
+                    <input type="range" id="lKnee" min="0" max="85" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Right Hip <span id="val-rHip">0°</span></label>
+                    <input type="range" id="rHip" min="-55" max="55" value="0">
+                </div>
+                <div class="slider-row">
+                    <label>Right Knee <span id="val-rKnee">0°</span></label>
+                    <input type="range" id="rKnee" min="0" max="85" value="0">
+                </div>
+            </div>
+
+            <!-- 5. Animations & Reset -->
+            <div class="button-group">
+                <button id="btnWave" class="btn-anim">👋 Wave</button>
+                <button id="btnWalk" class="btn-anim">🚶 Walk</button>
+                <button id="btnJump" class="btn-anim">⬆️ Jump</button>
+                <button id="btnReset" class="btn-reset">↺ Reset All</button>
+            </div>
+
+            <!-- 6. صندوق عرض المصفوفة الحية (Live 3x3 Matrix) -->
+            <div class="matrix-box">
+                <h4>Live Root Transformation Matrix (3&times;3)</h4>
+                <table id="matrixTable">
+                    <tr><td id="m0">1.00</td><td id="m1">0.00</td><td id="m2">350.0</td></tr>
+                    <tr><td id="m3">0.00</td><td id="m4">1.00</td><td id="m5">250.0</td></tr>
+                    <tr><td id="m6">0</td><td id="m7">0</td><td id="m8">1</td></tr>
+                </table>
+            </div>
+        </aside>
+
+        <!-- منطقة الرسم الهندسية على اليمين -->
+        <main class="canvas-area">
+            <canvas id="robotCanvas" width="750" height="620"></canvas>
+            <div class="legend">
+                <span><i class="dot orange"></i> Pivot Points (Joints)</span>
+                <span><i class="dot blue"></i> Metallic Armor</span>
+                <span><i class="dot cyan"></i> Hydraulic Limbs</span>
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
