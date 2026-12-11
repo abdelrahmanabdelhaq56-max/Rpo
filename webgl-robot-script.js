@@ -1,40 +1,35 @@
+// ========================================
+// 1. WEBGL SETUP
+// ========================================
+
 const canvas = document.getElementById("robotCanvas");
 const gl = canvas.getContext("webgl", { antialias: true });
 
-if (!gl) {
-    alert("WebGL is not supported in this browser.");
-    throw new Error("WebGL unavailable");
-}
+if (!gl) throw new Error("WebGL is not supported");
 
 // ========================================
-// 1. VERTEX SHADER
+// 2. SHADERS
 // ========================================
 
 const vertexShaderSource = `
 attribute vec2 a_position;
-
 uniform mat3 u_matrix;
 uniform vec2 u_resolution;
 
 void main() {
-    vec3 position = u_matrix * vec3(a_position, 1.0);
+    vec3 p = u_matrix * vec3(a_position, 1.0);
 
-    vec2 clipSpace = vec2(
-        (position.x / u_resolution.x) * 2.0 - 1.0,
-        1.0 - (position.y / u_resolution.y) * 2.0
+    vec2 clip = vec2(
+        p.x / u_resolution.x * 2.0 - 1.0,
+        1.0 - p.y / u_resolution.y * 2.0
     );
 
-    gl_Position = vec4(clipSpace, 0.0, 1.0);
+    gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
 
-// ========================================
-// 2. FRAGMENT SHADER
-// ========================================
-
 const fragmentShaderSource = `
 precision mediump float;
-
 uniform vec4 u_color;
 
 void main() {
@@ -43,18 +38,16 @@ void main() {
 `;
 
 // ========================================
-// 3. CREATE SHADER
+// 3. CREATE SHADERS AND PROGRAM
 // ========================================
 
-function createShader(gl, type, source) {
+function createShader(type, source) {
     const shader = gl.createShader(type);
-
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
 
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
         const error = gl.getShaderInfoLog(shader);
-        console.error(error);
         gl.deleteShader(shader);
         throw new Error(error);
     }
@@ -62,27 +55,10 @@ function createShader(gl, type, source) {
     return shader;
 }
 
-const vertexShader = createShader(
-    gl,
-    gl.VERTEX_SHADER,
-    vertexShaderSource
-);
-
-const fragmentShader = createShader(
-    gl,
-    gl.FRAGMENT_SHADER,
-    fragmentShaderSource
-);
-
-// ========================================
-// 4. CREATE WEBGL PROGRAM
-// ========================================
-
 const program = gl.createProgram();
 
-gl.attachShader(program, vertexShader);
-gl.attachShader(program, fragmentShader);
-
+gl.attachShader(program, createShader(gl.VERTEX_SHADER, vertexShaderSource));
+gl.attachShader(program, createShader(gl.FRAGMENT_SHADER, fragmentShaderSource));
 gl.linkProgram(program);
 
 if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
@@ -91,66 +67,40 @@ if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
 
 gl.useProgram(program);
 
-const positionLocation = gl.getAttribLocation(
-    program,
-    "a_position"
-);
+// Shader locations
+const positionLocation = gl.getAttribLocation(program, "a_position");
+const matrixLocation = gl.getUniformLocation(program, "u_matrix");
+const resolutionLocation = gl.getUniformLocation(program, "u_resolution");
+const colorLocation = gl.getUniformLocation(program, "u_color");
 
-const matrixLocation = gl.getUniformLocation(
-    program,
-    "u_matrix"
-);
-
-const resolutionLocation = gl.getUniformLocation(
-    program,
-    "u_resolution"
-);
-
-const colorLocation = gl.getUniformLocation(
-    program,
-    "u_color"
-);
-
+// Buffer setup
 const buffer = gl.createBuffer();
 
 gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-
 gl.enableVertexAttribArray(positionLocation);
-
-gl.vertexAttribPointer(
-    positionLocation,
-    2,
-    gl.FLOAT,
-    false,
-    0,
-    0
-);
+gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
 
 // ========================================
-// 5. TRANSFORMATION MATRICES 3x3
+// 4. TRANSFORMATION MATRICES 3x3
 // ========================================
 
 const Mat3 = {
+    identity: () => [
+        1, 0, 0,
+        0, 1, 0,
+        0, 0, 1
+    ],
 
-    identity: function() {
-        return [
-            1, 0, 0,
-            0, 1, 0,
-            0, 0, 1
-        ];
-    },
-
-    translation: (tx, ty) => [
-        1, 0, tx,
-        0, 1, ty,
+    translation: (x, y) => [
+        1, 0, x,
+        0, 1, y,
         0, 0, 1
     ],
 
     rotation: (deg) => {
-        const rad = deg * Math.PI / 180;
-
-        const c = Math.cos(rad);
-        const s = Math.sin(rad);
+        const r = deg * Math.PI / 180;
+        const c = Math.cos(r);
+        const s = Math.sin(r);
 
         return [
             c, -s, 0,
@@ -159,69 +109,57 @@ const Mat3 = {
         ];
     },
 
-    scaling: (sx, sy) => [
-        sx, 0, 0,
-        0, sy, 0,
+    scaling: (x, y) => [
+        x, 0, 0,
+        0, y, 0,
         0, 0, 1
     ],
 
-    multiply: (a, b) => [
-        a[0]*b[0] + a[1]*b[3] + a[2]*b[6],
-        a[0]*b[1] + a[1]*b[4] + a[2]*b[7],
-        a[0]*b[2] + a[1]*b[5] + a[2]*b[8],
+    multiply: (a, b) => {
+        const result = new Array(9);
 
-        a[3]*b[0] + a[4]*b[3] + a[5]*b[6],
-        a[3]*b[1] + a[4]*b[4] + a[5]*b[7],
-        a[3]*b[2] + a[4]*b[5] + a[5]*b[8],
+        for (let row = 0; row < 3; row++) {
+            for (let col = 0; col < 3; col++) {
+                result[row * 3 + col] =
+                    a[row * 3] * b[col] +
+                    a[row * 3 + 1] * b[col + 3] +
+                    a[row * 3 + 2] * b[col + 6];
+            }
+        }
 
-        a[6]*b[0] + a[7]*b[3] + a[8]*b[6],
-        a[6]*b[1] + a[7]*b[4] + a[8]*b[7],
-        a[6]*b[2] + a[7]*b[5] + a[8]*b[8]
-    ]
+        return result;
+    }
 };
 
 // ========================================
-// 6. SEND MATRIX TO SHADER
+// 5. DRAWING COLORS
+// ========================================
+
+const colors = {
+    dark:   [0.20, 0.27, 0.36, 1],
+    armor:  [0.28, 0.36, 0.46, 1],
+    blue:   [0.01, 0.52, 0.78, 1],
+    cyan:   [0.22, 0.74, 0.95, 1],
+    orange: [0.92, 0.34, 0.05, 1],
+    black:  [0.04, 0.08, 0.14, 1],
+    white:  [1, 1, 1, 1],
+    grid:   [0.88, 0.91, 0.94, 1],
+    axis:   [0.79, 0.83, 0.88, 1]
+};
+
+// ========================================
+// 6. MATRIX AND DRAW FUNCTIONS
 // ========================================
 
 function setMatrix(m) {
-
-    const matrix = new Float32Array([
+    gl.uniformMatrix3fv(matrixLocation, false, new Float32Array([
         m[0], m[3], m[6],
         m[1], m[4], m[7],
         m[2], m[5], m[8]
-    ]);
-
-    gl.uniformMatrix3fv(
-        matrixLocation,
-        false,
-        matrix
-    );
+    ]));
 }
-
-// ========================================
-// 7. DRAWING FUNCTIONS
-// ========================================
-
-function setColor(color) {
-
-    gl.uniform4fv(colorLocation, color);
-}
-
-const colors = {
-    dark: [0.20, 0.27, 0.36, 1],
-    armor: [0.28, 0.36, 0.46, 1],
-    blue: [0.01, 0.52, 0.78, 1],
-    cyan: [0.22, 0.74, 0.95, 1],
-    orange: [0.92, 0.34, 0.05, 1],
-    black: [0.04, 0.08, 0.14, 1],
-    white: [1, 1, 1, 1],
-    grid: [0.88, 0.91, 0.94, 1],
-    axis: [0.79, 0.83, 0.88, 1]
-};
 
 function drawShape(vertices, matrix, color, mode) {
-
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
     gl.bufferData(
@@ -231,66 +169,37 @@ function drawShape(vertices, matrix, color, mode) {
     );
 
     setMatrix(matrix);
-    setColor(color);
-
-    gl.drawArrays(
-        mode,
-        0,
-        vertices.length / 2
-    );
+    gl.uniform4fv(colorLocation, color);
+    gl.drawArrays(mode, 0, vertices.length / 2);
 }
 
 function drawBox(x, y, w, h, color, matrix) {
-
-    const vertices = [
-        x, y,
-        x+w, y,
-        x+w, y+h,
-        x, y+h
+    const v = [
+        x, y, x+w, y,
+        x+w, y+h, x, y+h
     ];
 
-    drawShape(
-        vertices,
-        matrix,
-        color,
-        gl.TRIANGLE_FAN
-    );
-
-    drawShape(
-        vertices,
-        matrix,
-        colors.dark,
-        gl.LINE_LOOP
-    );
+    drawShape(v, matrix, color, gl.TRIANGLE_FAN);
+    drawShape(v, matrix, colors.dark, gl.LINE_LOOP);
 }
 
+// Updated circle function
 function drawCircle(matrix, radius, color) {
-
-    const vertices = [0, 0];
+    const fillVertices = [0, 0];
+    const outlineVertices = [];
 
     for (let i = 0; i <= 32; i++) {
+        const a = i / 32 * Math.PI * 2;
 
-        const angle = (i / 32) * Math.PI * 2;
+        const x = Math.cos(a) * radius;
+        const y = Math.sin(a) * radius;
 
-        vertices.push(
-            Math.cos(angle) * radius,
-            Math.sin(angle) * radius
-        );
+        fillVertices.push(x, y);
+        outlineVertices.push(x, y);
     }
 
-    drawShape(
-        vertices,
-        matrix,
-        color,
-        gl.TRIANGLE_FAN
-    );
-
-    drawShape(
-        vertices,
-        matrix,
-        colors.white,
-        gl.LINE_LOOP
-    );
+    drawShape(fillVertices, matrix, color, gl.TRIANGLE_FAN);
+    drawShape(outlineVertices, matrix, colors.white, gl.LINE_LOOP);
 }
 
 function drawPivot(matrix) {
@@ -298,86 +207,56 @@ function drawPivot(matrix) {
 }
 
 // ========================================
-// 8. DRAW GRID
+// 7. GRID
 // ========================================
 
 function drawGrid() {
+    const v = [];
 
-    const vertices = [];
+    for (let x = 0; x <= canvas.width; x += 25)
+        v.push(x, 0, x, canvas.height);
 
-    for (let x = 0; x <= canvas.width; x += 25) {
-        vertices.push(x, 0, x, canvas.height);
-    }
+    for (let y = 0; y <= canvas.height; y += 25)
+        v.push(0, y, canvas.width, y);
 
-    for (let y = 0; y <= canvas.height; y += 25) {
-        vertices.push(0, y, canvas.width, y);
-    }
+    drawShape(v, Mat3.identity(), colors.grid, gl.LINES);
 
-    drawShape(
-        vertices,
-        Mat3.identity(),
-        colors.grid,
-        gl.LINES
-    );
-
-    const axis = [
-        canvas.width / 2, 0,
-        canvas.width / 2, canvas.height,
-
-        0, canvas.height / 2,
-        canvas.width, canvas.height / 2
-    ];
-
-    drawShape(
-        axis,
-        Mat3.identity(),
-        colors.axis,
-        gl.LINES
-    );
+    drawShape([
+        canvas.width/2, 0,
+        canvas.width/2, canvas.height,
+        0, canvas.height/2,
+        canvas.width, canvas.height/2
+    ], Mat3.identity(), colors.axis, gl.LINES);
 }
 
 // ========================================
-// 9. ROBOT STATE
+// 8. ROBOT STATE
 // ========================================
 
 const initialState = {
-    tx: 0,
-    ty: 0,
-    torsoAngle: 0,
-    scale: 1,
+    tx: 0, ty: 0, torsoAngle: 0, scale: 1,
     headAngle: 0,
-
-    lShoulder: 0,
-    lElbow: 0,
-
-    rShoulder: 0,
-    rElbow: 0,
-
-    lHip: 0,
-    lKnee: 0,
-
-    rHip: 0,
-    rKnee: 0
+    lShoulder: 0, lElbow: 0,
+    rShoulder: 0, rElbow: 0,
+    lHip: 0, lKnee: 0,
+    rHip: 0, rKnee: 0
 };
 
 let state = { ...initialState };
-
 let currentAnim = null;
 let time = 0;
 
 // ========================================
-// 10. MATRIX DISPLAY
+// 9. MATRIX DISPLAY
 // ========================================
 
 function updateMatrixDisplay(m) {
-
     for (let i = 0; i < 9; i++) {
+        const el = document.getElementById("m" + i);
 
-        const element = document.getElementById("m" + i);
-
-        if (element) {
-            element.textContent =
-                i === 2 || i === 5
+        if (el) {
+            el.textContent =
+                (i === 2 || i === 5)
                 ? m[i].toFixed(1)
                 : m[i].toFixed(2);
         }
@@ -385,238 +264,117 @@ function updateMatrixDisplay(m) {
 }
 
 // ========================================
-// 11. RENDER ROBOT
+// 10. DRAW ARM (LEFT AND RIGHT)
+// ========================================
+
+function drawArm(torso, side, shoulder, elbow) {
+    let upper = Mat3.multiply(
+        torso,
+        Mat3.translation(side * 58, -48)
+    );
+
+    upper = Mat3.multiply(upper, Mat3.rotation(shoulder));
+
+    drawBox(-11, 0, 22, 58, colors.blue, upper);
+    drawPivot(upper);
+
+    let lower = Mat3.multiply(upper, Mat3.translation(0, 58));
+    lower = Mat3.multiply(lower, Mat3.rotation(elbow));
+
+    drawBox(-9, 0, 18, 52, colors.cyan, lower);
+    drawBox(-12, 52, 24, 18, colors.orange, lower);
+    drawPivot(lower);
+}
+
+// ========================================
+// 11. DRAW LEG (LEFT AND RIGHT)
+// ========================================
+
+function drawLeg(torso, side, hipAngle, kneeAngle) {
+    let upper = Mat3.multiply(
+        torso,
+        Mat3.translation(side * 25, 68)
+    );
+
+    upper = Mat3.multiply(upper, Mat3.rotation(hipAngle));
+
+    drawBox(-13, 0, 26, 62, colors.armor, upper);
+    drawPivot(upper);
+
+    let lower = Mat3.multiply(upper, Mat3.translation(0, 62));
+    lower = Mat3.multiply(lower, Mat3.rotation(kneeAngle));
+
+    drawBox(-11, 0, 22, 58, colors.blue, lower);
+
+    // Preserve the original foot position for each leg
+    drawBox(side === 1 ? -11 : -25, 58, 36, 16, colors.orange, lower);
+
+    drawPivot(lower);
+}
+
+// ========================================
+// 12. RENDER ROBOT
 // ========================================
 
 function render() {
-
-    gl.viewport(
-        0,
-        0,
-        canvas.width,
-        canvas.height
-    );
-
+    gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(1, 1, 1, 1);
-
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    gl.uniform2f(
-        resolutionLocation,
-        canvas.width,
-        canvas.height
-    );
+    gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
 
     drawGrid();
 
-    // ROOT / TORSO
-
-    const rootX = canvas.width / 2 + state.tx;
-    const rootY = canvas.height / 2 - 20 + state.ty;
-
-    let mTorso = Mat3.translation(rootX, rootY);
-
-    mTorso = Mat3.multiply(
-        mTorso,
-        Mat3.rotation(state.torsoAngle)
+    // Root / Body
+    let torso = Mat3.translation(
+        canvas.width / 2 + state.tx,
+        canvas.height / 2 - 20 + state.ty
     );
 
-    mTorso = Mat3.multiply(
-        mTorso,
-        Mat3.scaling(state.scale, state.scale)
-    );
+    torso = Mat3.multiply(torso, Mat3.rotation(state.torsoAngle));
+    torso = Mat3.multiply(torso, Mat3.scaling(state.scale, state.scale));
 
-    updateMatrixDisplay(mTorso);
+    updateMatrixDisplay(torso);
 
-    drawBox(-50, -65, 100, 130, colors.armor, mTorso);
-
-    drawBox(-28, -35, 56, 36, colors.black, mTorso);
+    drawBox(-50, -65, 100, 130, colors.armor, torso);
+    drawBox(-28, -35, 56, 36, colors.black, torso);
 
     drawCircle(
-        Mat3.multiply(mTorso, Mat3.translation(0, -17)),
+        Mat3.multiply(torso, Mat3.translation(0, -17)),
         10,
         colors.cyan
     );
 
-    drawBox(-42, 42, 84, 18, colors.orange, mTorso);
+    drawBox(-42, 42, 84, 18, colors.orange, torso);
+    drawPivot(torso);
 
-    drawPivot(mTorso);
+    // Head
+    let head = Mat3.multiply(torso, Mat3.translation(0, -70));
+    head = Mat3.multiply(head, Mat3.rotation(state.headAngle));
 
-    // HEAD
+    drawBox(-36, -58, 72, 52, colors.armor, head);
+    drawBox(-26, -45, 52, 24, colors.black, head);
+    drawBox(-18, -37, 12, 8, colors.cyan, head);
+    drawBox(6, -37, 12, 8, colors.cyan, head);
+    drawPivot(head);
 
-    let mHead = Mat3.multiply(
-        mTorso,
-        Mat3.translation(0, -70)
-    );
+    // Arms
+    drawArm(torso, 1, state.lShoulder, state.lElbow);
+    drawArm(torso, -1, state.rShoulder, state.rElbow);
 
-    mHead = Mat3.multiply(
-        mHead,
-        Mat3.rotation(state.headAngle)
-    );
-
-    drawBox(-36, -58, 72, 52, colors.armor, mHead);
-
-    drawBox(-26, -45, 52, 24, colors.black, mHead);
-
-    drawBox(-18, -37, 12, 8, colors.cyan, mHead);
-
-    drawBox(6, -37, 12, 8, colors.cyan, mHead);
-
-    drawPivot(mHead);
-
-    // LEFT ARM
-
-    let mLS = Mat3.multiply(
-        mTorso,
-        Mat3.translation(58, -48)
-    );
-
-    mLS = Mat3.multiply(
-        mLS,
-        Mat3.rotation(state.lShoulder)
-    );
-
-    drawBox(-11, 0, 22, 58, colors.blue, mLS);
-
-    drawPivot(mLS);
-
-    let mLE = Mat3.multiply(
-        mLS,
-        Mat3.translation(0, 58)
-    );
-
-    mLE = Mat3.multiply(
-        mLE,
-        Mat3.rotation(state.lElbow)
-    );
-
-    drawBox(-9, 0, 18, 52, colors.cyan, mLE);
-
-    drawBox(-12, 52, 24, 18, colors.orange, mLE);
-
-    drawPivot(mLE);
-
-    // RIGHT ARM
-
-    let mRS = Mat3.multiply(
-        mTorso,
-        Mat3.translation(-58, -48)
-    );
-
-    mRS = Mat3.multiply(
-        mRS,
-        Mat3.rotation(state.rShoulder)
-    );
-
-    drawBox(-11, 0, 22, 58, colors.blue, mRS);
-
-    drawPivot(mRS);
-
-    let mRE = Mat3.multiply(
-        mRS,
-        Mat3.translation(0, 58)
-    );
-
-    mRE = Mat3.multiply(
-        mRE,
-        Mat3.rotation(state.rElbow)
-    );
-
-    drawBox(-9, 0, 18, 52, colors.cyan, mRE);
-
-    drawBox(-12, 52, 24, 18, colors.orange, mRE);
-
-    drawPivot(mRE);
-
-    // LEFT LEG
-
-    let mLH = Mat3.multiply(
-        mTorso,
-        Mat3.translation(25, 68)
-    );
-
-    mLH = Mat3.multiply(
-        mLH,
-        Mat3.rotation(state.lHip)
-    );
-
-    drawBox(-13, 0, 26, 62, colors.armor, mLH);
-
-    drawPivot(mLH);
-
-    let mLK = Mat3.multiply(
-        mLH,
-        Mat3.translation(0, 62)
-    );
-
-    mLK = Mat3.multiply(
-        mLK,
-        Mat3.rotation(state.lKnee)
-    );
-
-    drawBox(-11, 0, 22, 58, colors.blue, mLK);
-
-    drawBox(-11, 58, 36, 16, colors.orange, mLK);
-
-    drawPivot(mLK);
-
-    // RIGHT LEG
-
-    let mRH = Mat3.multiply(
-        mTorso,
-        Mat3.translation(-25, 68)
-    );
-
-    mRH = Mat3.multiply(
-        mRH,
-        Mat3.rotation(state.rHip)
-    );
-
-    drawBox(-13, 0, 26, 62, colors.armor, mRH);
-
-    drawPivot(mRH);
-
-    let mRK = Mat3.multiply(
-        mRH,
-        Mat3.translation(0, 62)
-    );
-
-    mRK = Mat3.multiply(
-        mRK,
-        Mat3.rotation(state.rKnee)
-    );
-
-    drawBox(-11, 0, 22, 58, colors.blue, mRK);
-
-    drawBox(-25, 58, 36, 16, colors.orange, mRK);
-
-    drawPivot(mRK);
+    // Legs
+    drawLeg(torso, 1, state.lHip, state.lKnee);
+    drawLeg(torso, -1, state.rHip, state.rKnee);
 }
 
 // ========================================
-// 12. CONTROLS
+// 13. CONTROLS
 // ========================================
 
 const controls = [
-    { id: "tx", span: "val-tx", unit: "" },
-    { id: "ty", span: "val-ty", unit: "" },
-
-    { id: "torsoAngle", span: "val-torsoAngle", unit: "°" },
-    { id: "scale", span: "val-scale", unit: "" },
-
-    { id: "headAngle", span: "val-headAngle", unit: "°" },
-
-    { id: "lShoulder", span: "val-lShoulder", unit: "°" },
-    { id: "lElbow", span: "val-lElbow", unit: "°" },
-
-    { id: "rShoulder", span: "val-rShoulder", unit: "°" },
-    { id: "rElbow", span: "val-rElbow", unit: "°" },
-
-    { id: "lHip", span: "val-lHip", unit: "°" },
-    { id: "lKnee", span: "val-lKnee", unit: "°" },
-
-    { id: "rHip", span: "val-rHip", unit: "°" },
-    { id: "rKnee", span: "val-rKnee", unit: "°" }
+    "tx", "ty", "torsoAngle", "scale", "headAngle",
+    "lShoulder", "lElbow", "rShoulder", "rElbow",
+    "lHip", "lKnee", "rHip", "rKnee"
 ];
 
 const btnWave = document.getElementById("btnWave");
@@ -625,120 +383,100 @@ const btnJump = document.getElementById("btnJump");
 const btnReset = document.getElementById("btnReset");
 
 function stopAnim() {
-
     currentAnim = null;
 
     [btnWave, btnWalk, btnJump].forEach(btn => {
-        btn.classList.remove("active");
+        if (btn) btn.classList.remove("active");
     });
 }
 
 function updateUI() {
-
-    controls.forEach(c => {
-
-        const input = document.getElementById(c.id);
-        const span = document.getElementById(c.span);
+    controls.forEach(id => {
+        const input = document.getElementById(id);
+        const span = document.getElementById("val-" + id);
 
         if (!input || !span) return;
 
-        input.value = state[c.id];
+        input.value = state[id];
 
         span.textContent =
-            Number(state[c.id]).toFixed(
-                c.id === "scale" ? 1 : 0
-            ) + c.unit;
+            Number(state[id]).toFixed(id === "scale" ? 1 : 0) +
+            (id.includes("Angle") || id.includes("Shoulder") ||
+             id.includes("Elbow") || id.includes("Hip") ||
+             id.includes("Knee") ? "°" : "");
     });
 }
 
 // ========================================
-// 13. SLIDER EVENTS
+// 14. SLIDER EVENTS
 // ========================================
 
-controls.forEach(c => {
+controls.forEach(id => {
+    const input = document.getElementById(id);
 
-    document.getElementById(c.id).addEventListener("input", e => {
-
-        stopAnim();
-
-        state[c.id] = parseFloat(e.target.value);
-
-        updateUI();
-        render();
-    });
+    if (input) {
+        input.addEventListener("input", e => {
+            stopAnim();
+            state[id] = parseFloat(e.target.value);
+            updateUI();
+            render();
+        });
+    }
 });
 
 // ========================================
-// 14. ANIMATION BUTTONS
+// 15. ANIMATION BUTTONS
 // ========================================
 
-function toggleAnim(name, btn) {
-
+function toggleAnim(name, button) {
     if (currentAnim === name) {
-
         stopAnim();
-
     } else {
-
         stopAnim();
-
         currentAnim = name;
-
-        btn.classList.add("active");
+        time = 0;
+        if (button) button.classList.add("active");
     }
 }
 
-btnWave.addEventListener("click", () => {
-    toggleAnim("wave", btnWave);
-});
+if (btnWave)
+    btnWave.addEventListener("click", () => toggleAnim("wave", btnWave));
 
-btnWalk.addEventListener("click", () => {
-    toggleAnim("walk", btnWalk);
-});
+if (btnWalk)
+    btnWalk.addEventListener("click", () => toggleAnim("walk", btnWalk));
 
-btnJump.addEventListener("click", () => {
-    toggleAnim("jump", btnJump);
-});
+if (btnJump)
+    btnJump.addEventListener("click", () => toggleAnim("jump", btnJump));
 
 // ========================================
-// 15. RESET
+// 16. RESET
 // ========================================
 
-btnReset.addEventListener("click", () => {
-
-    stopAnim();
-
-    state = { ...initialState };
-
-    time = 0;
-
-    updateUI();
-    render();
-});
+if (btnReset) {
+    btnReset.addEventListener("click", () => {
+        stopAnim();
+        state = { ...initialState };
+        time = 0;
+        updateUI();
+        render();
+    });
+}
 
 // ========================================
-// 16. ANIMATION LOOP
+// 17. ANIMATION LOOP
 // ========================================
 
 function loop() {
-
     if (currentAnim) {
-
         time += 0.06;
 
         if (currentAnim === "wave") {
-
             state.lShoulder = -115;
-
-            state.lElbow =
-                -45 + Math.sin(time * 2.5) * 35;
-
-            state.headAngle =
-                Math.sin(time) * 12;
+            state.lElbow = -45 + Math.sin(time * 2.5) * 35;
+            state.headAngle = Math.sin(time) * 12;
         }
 
         else if (currentAnim === "walk") {
-
             const s = Math.sin(time);
 
             state.lHip = s * 30;
@@ -754,11 +492,9 @@ function loop() {
         }
 
         else if (currentAnim === "jump") {
-
             const j = Math.abs(Math.sin(time * 1.5));
 
             state.ty = -j * 65;
-
             state.lShoulder = -j * 80;
             state.rShoulder = j * 80;
 
@@ -774,11 +510,9 @@ function loop() {
 }
 
 // ========================================
-// 17. START PROJECT
+// 18. START PROJECT
 // ========================================
 
 updateUI();
-
 render();
-
-loop();
+requestAnimationFrame(loop);
